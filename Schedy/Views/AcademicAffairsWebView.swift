@@ -14,55 +14,202 @@ struct AcademicAffairsWebView: View {
     @Binding var urlBarText: String
     @Binding var pendingLoadURL: URL?
     @Binding var requestHTML: Bool
-    @State private var loadProgress: Double = 1
+    let isImporting: Bool
+    @State private var browserState = BrowserNavigationState()
+    @State private var command: BrowserCommand?
+    @State private var addressDraft = ""
+    @State private var isEditingAddress = false
+    @FocusState private var addressIsFocused: Bool
     let onCourseDataReceived: (URL?, Result<String, Error>) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            urlBar
-            AcademicAffairsWebViewRepresentable(
-                initialURL: initialURL,
-                academicAffairsType: academicAffairsType,
-                urlBarText: $urlBarText,
-                pendingLoadURL: $pendingLoadURL,
-                requestHTML: $requestHTML,
-                loadProgress: $loadProgress,
-                onCourseDataReceived: onCourseDataReceived
-            )
-            .overlay(alignment: .top) {
-                if loadProgress < 0.99 {
-                    ProgressView(value: loadProgress)
-                        .progressViewStyle(.linear)
-                        .tint(.accentColor)
-                        .frame(height: 3)
+        AcademicAffairsWebViewRepresentable(
+            initialURL: initialURL,
+            academicAffairsType: academicAffairsType,
+            urlBarText: $urlBarText,
+            pendingLoadURL: $pendingLoadURL,
+            requestHTML: $requestHTML,
+            browserState: $browserState,
+            command: command,
+            onCourseDataReceived: onCourseDataReceived
+        )
+            .overlay {
+                if !hasWebPage && !browserState.isLoading {
+                    ContentUnavailableView {
+                        Label(String(localized: "browser.empty.title", defaultValue: "Open Your School System"), systemImage: "globe")
+                    } description: {
+                        Text(String(localized: "browser.empty.description", defaultValue: "Enter your school's website below, then sign in and open your timetable."))
+                    } actions: {
+                        Button(String(localized: "browser.action.enter_address", defaultValue: "Enter Website Address")) {
+                            addressDraft = ""
+                            isEditingAddress = true
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(uiColor: .systemBackground))
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                browserToolbar
+            }
+            .onChange(of: addressIsFocused) { _, focused in
+                if !focused { isEditingAddress = false }
+            }
+    }
+
+    private var browserToolbar: some View {
+        VStack(spacing: 8) {
+            urlBar
+            if !isEditingAddress {
+                HStack(spacing: 12) {
+                    Button { send(.back) } label: {
+                        Image(systemName: "chevron.backward").frame(width: 44, height: 44)
+                    }
+                    .disabled(!browserState.canGoBack || isImporting)
+                    .accessibilityLabel(String(localized: "browser.action.back", defaultValue: "Previous Page"))
+
+                    Button { send(.forward) } label: {
+                        Image(systemName: "chevron.forward").frame(width: 44, height: 44)
+                    }
+                    .disabled(!browserState.canGoForward || isImporting)
+                    .accessibilityLabel(String(localized: "browser.action.forward", defaultValue: "Next Page"))
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        requestHTML = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isImporting {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "square.and.arrow.down")
+                            }
+                            Text(isImporting
+                                 ? String(localized: "browser.action.importing", defaultValue: "Importing…")
+                                 : String(localized: "browser.action.import", defaultValue: "Import Timetable"))
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 32)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .disabled(isImporting || !hasWebPage)
+                }
+                .font(.body.weight(.medium))
+                .buttonStyle(.plain)
+            }
         }
-        .ignoresSafeArea(.container, edges: .bottom)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(.regularMaterial)
+        .overlay(alignment: .top) { Divider().opacity(0.4) }
     }
 
     private var urlBar: some View {
         HStack(spacing: 8) {
-            TextField(String(localized: "browser.url.placeholder", defaultValue: "Enter or paste a URL"), text: $urlBarText)
-                .textFieldStyle(.roundedBorder)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .submitLabel(.go)
-                .onSubmit { tryLoadURL() }
-            Button(String(localized: "browser.action.go", defaultValue: "Go")) {
-                tryLoadURL()
+            if isEditingAddress {
+                TextField(String(localized: "browser.url.placeholder", defaultValue: "Enter or paste a URL"), text: $addressDraft)
+                    .textFieldStyle(.plain)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.go)
+                    .focused($addressIsFocused)
+                    .onSubmit { tryLoadURL() }
+                    .onAppear { addressIsFocused = true }
+                    .accessibilityLabel(String(localized: "browser.url.label", defaultValue: "Website Address"))
+                Button {
+                    addressIsFocused = false
+                    isEditingAddress = false
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 48)
+                }
+                .accessibilityLabel(String(localized: "common.action.cancel", defaultValue: "Cancel"))
+            } else {
+                Button {
+                    addressDraft = hasWebPage ? urlBarText : ""
+                    isEditingAddress = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: hasWebPage ? "globe" : "magnifyingglass")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(displayAddress)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .foregroundStyle(hasWebPage ? .primary : .secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .padding(.leading, 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel(String(localized: "browser.url.label", defaultValue: "Website Address"))
+                .accessibilityValue(hasWebPage ? urlBarText : "")
+                .disabled(isImporting)
+
+                Button { send(browserState.isLoading ? .stop : .reload) } label: {
+                    Image(systemName: browserState.isLoading ? "xmark" : "arrow.clockwise")
+                        .font(.subheadline.weight(.medium))
+                        .frame(width: 44, height: 48)
+                }
+                .disabled(!hasWebPage || isImporting)
+                .accessibilityLabel(browserState.isLoading
+                    ? String(localized: "browser.action.stop", defaultValue: "Stop Loading")
+                    : String(localized: "browser.action.reload", defaultValue: "Reload Page"))
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(urlBarText.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-        .padding(8)
-        .background(SchedyAppearance.background)
+        .font(.subheadline)
+        .buttonStyle(.plain)
+        .padding(.leading, isEditingAddress ? 16 : 0)
+        .background(SchedyAppearance.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(alignment: .bottomLeading) {
+            if browserState.isLoading {
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(width: geometry.size.width * max(0.03, min(browserState.progress, 1)), height: 2)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(.primary.opacity(0.06), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var hasWebPage: Bool {
+        guard let scheme = URL(string: urlBarText)?.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
+    private var displayAddress: String {
+        guard hasWebPage, let host = URL(string: urlBarText)?.host else {
+            return String(localized: "browser.url.placeholder", defaultValue: "Enter or paste a URL")
+        }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    private func send(_ action: BrowserCommand.Action) {
+        command = BrowserCommand(action: action)
     }
 
     private func tryLoadURL() {
-        guard let url = normalizeURL(from: urlBarText) else { return }
+        guard let url = normalizeURL(from: addressDraft) else { return }
         pendingLoadURL = url
+        addressIsFocused = false
+        isEditingAddress = false
     }
 
     private func normalizeURL(from raw: String) -> URL? {
@@ -73,13 +220,27 @@ struct AcademicAffairsWebView: View {
     }
 }
 
+private struct BrowserNavigationState: Equatable {
+    var progress: Double = 1
+    var isLoading = false
+    var canGoBack = false
+    var canGoForward = false
+}
+
+private struct BrowserCommand {
+    enum Action { case back, forward, reload, stop }
+    let id = UUID()
+    let action: Action
+}
+
 private struct AcademicAffairsWebViewRepresentable: UIViewControllerRepresentable {
     let initialURL: URL
     let academicAffairsType: AcademicAffairsType
     @Binding var urlBarText: String
     @Binding var pendingLoadURL: URL?
     @Binding var requestHTML: Bool
-    @Binding var loadProgress: Double
+    @Binding var browserState: BrowserNavigationState
+    let command: BrowserCommand?
     let onCourseDataReceived: (URL?, Result<String, Error>) -> Void
 
     func makeUIViewController(context: Context) -> AcademicAffairsWebViewController {
@@ -91,22 +252,44 @@ private struct AcademicAffairsWebViewRepresentable: UIViewControllerRepresentabl
                 urlBarText = url?.absoluteString ?? ""
             }
         }
-        vc.onProgressChange = { progress in
+        vc.onStateChange = { state in
             DispatchQueue.main.async {
-                loadProgress = progress
+                browserState = state
             }
         }
         return vc
     }
 
     func updateUIViewController(_ uiViewController: AcademicAffairsWebViewController, context: Context) {
+        if let command, context.coordinator.lastCommandID != command.id {
+            context.coordinator.lastCommandID = command.id
+            uiViewController.perform(command.action)
+        }
         if let url = pendingLoadURL {
-            uiViewController.loadURL(url)
+            if context.coordinator.pendingURL != url {
+                context.coordinator.pendingURL = url
+                uiViewController.loadURL(url)
+            }
             DispatchQueue.main.async { pendingLoadURL = nil }
+        } else {
+            context.coordinator.pendingURL = nil
         }
         if requestHTML {
-            uiViewController.requestHTMLCapture()
+            if !context.coordinator.captureRequested {
+                context.coordinator.captureRequested = true
+                uiViewController.requestHTMLCapture()
+            }
+        } else {
+            context.coordinator.captureRequested = false
         }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var lastCommandID: UUID?
+        var pendingURL: URL?
+        var captureRequested = false
     }
 }
 
@@ -114,7 +297,7 @@ private final class AcademicAffairsWebViewController: UIViewController, WKNaviga
     private var webView: WKWebView!
     private let initialURL: URL
     private let academicAffairsType: AcademicAffairsType
-    private var progressObservation: NSKeyValueObservation?
+    private var navigationObservations: [NSKeyValueObservation] = []
     private var titleObservation: NSKeyValueObservation?
     private var pendingHTMLRequest = false
     private var waitingForInjectedResult = false
@@ -122,7 +305,7 @@ private final class AcademicAffairsWebViewController: UIViewController, WKNaviga
     var onCourseDataReceived: ((URL?, Result<String, Error>) -> Void)?
     var onHTMLRequestConsumed: (() -> Void)?
     var onURLChange: ((URL?) -> Void)?
-    var onProgressChange: ((Double) -> Void)?
+    var onStateChange: ((BrowserNavigationState) -> Void)?
 
     init(initialURL: URL, academicAffairsType: AcademicAffairsType) {
         self.initialURL = initialURL
@@ -139,23 +322,49 @@ private final class AcademicAffairsWebViewController: UIViewController, WKNaviga
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
         view.addSubview(webView)
-        progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
-            self?.onProgressChange?(webView.estimatedProgress)
-        }
+        navigationObservations = [
+            webView.observe(\.estimatedProgress, options: [.new]) { [weak self] _, _ in self?.publishState() },
+            webView.observe(\.isLoading, options: [.new]) { [weak self] _, _ in self?.publishState() },
+            webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in self?.publishState() },
+            webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in self?.publishState() },
+            webView.observe(\.url, options: [.new]) { [weak self] webView, _ in self?.onURLChange?(webView.url) }
+        ]
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
             self?.handleTitleChange(webView.title)
         }
-        webView.load(URLRequest(url: initialURL))
+        // A new WKWebView is already blank; avoid a needless loading state before address entry.
+        if initialURL.absoluteString != "about:blank" {
+            webView.load(URLRequest(url: initialURL))
+        }
     }
 
     deinit {
-        progressObservation?.invalidate()
+        navigationObservations.forEach { $0.invalidate() }
         titleObservation?.invalidate()
     }
 
     func loadURL(_ url: URL) {
         webView.load(URLRequest(url: url))
+    }
+
+    func perform(_ action: BrowserCommand.Action) {
+        switch action {
+        case .back: webView.goBack()
+        case .forward: webView.goForward()
+        case .reload: webView.reload()
+        case .stop: webView.stopLoading()
+        }
+    }
+
+    private func publishState() {
+        onStateChange?(BrowserNavigationState(
+            progress: webView.estimatedProgress,
+            isLoading: webView.isLoading,
+            canGoBack: webView.canGoBack,
+            canGoForward: webView.canGoForward
+        ))
     }
 
     // MARK: - WKNavigationDelegate

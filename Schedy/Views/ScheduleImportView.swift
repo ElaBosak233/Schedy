@@ -174,16 +174,6 @@ struct ScheduleImportView: View {
                         Button(String(localized: "common.action.cancel", defaultValue: "Cancel")) { dismiss() }
                     }
                 }
-                if step == .browser {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            requestHTML = true
-                        } label: {
-                            Image(systemName: "square.and.arrow.down")
-                        }
-                        .disabled(isImporting)
-                    }
-                }
             }
             .alert(String(localized: "import.error.title", defaultValue: "Import Failed"), isPresented: .constant(importError != nil)) {
                 Button(String(localized: "common.action.ok", defaultValue: "OK")) { importError = nil }
@@ -293,7 +283,7 @@ struct ScheduleImportView: View {
             } header: {
                 Text(String(localized: "import.source.choose_title", defaultValue: "Import Source"))
             } footer: {
-                Text(String(localized: "import.source.description", defaultValue: "Open your school's academic system, navigate to your timetable, then tap the download button in the top right to import. You can also import a CSV file or ask AI to generate one."))
+                Text(String(localized: "import.source.description", defaultValue: "Open your school's academic system, navigate to your timetable, then tap Import Timetable below. You can also import a CSV file or ask AI to generate one."))
             }
         }
         .listStyle(.insetGrouped)
@@ -477,26 +467,6 @@ struct ScheduleImportView: View {
                 ScrollViewReader { proxy in
                     ZStack(alignment: .trailing) {
                         List {
-                            Section {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "magnifyingglass")
-                                        .foregroundStyle(.secondary)
-                                    TextField(String(localized: "import.school.search_placeholder", defaultValue: "Search by school name or pinyin initials"), text: $schoolSearchText)
-                                        .textInputAutocapitalization(.never)
-                                        .autocorrectionDisabled(true)
-                                    if !schoolSearchText.isEmpty {
-                                        Button {
-                                            schoolSearchText = ""
-                                        } label: {
-                                            Image(systemName: "xmark.circle.fill")
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(.vertical, 6)
-                            }
-
                             ForEach(schoolSections) { section in
                                 Section(section.title) {
                                     ForEach(section.schools) { entry in
@@ -536,13 +506,29 @@ struct ScheduleImportView: View {
                                 }
                                 .id(section.id)
                             }
-                            Section {
-                                EmptyView()
-                            } footer: {
-                                Text(String(localized: "import.school.description", defaultValue: "Import uses the selected school's parsing rules. Search by school name or pinyin initials. Sign in, open the personal timetable page (“个人课表查询”), then tap the download button in the top right."))
+                            if !filteredSchoolEntries.isEmpty {
+                                Section {
+                                    EmptyView()
+                                } footer: {
+                                    Text(String(localized: "import.school.description", defaultValue: "Import uses the selected school's parsing rules. Search by school name or pinyin initials. Sign in, open the personal timetable page (“个人课表查询”), then tap Import Timetable below."))
+                                }
                             }
                         }
                         .listStyle(.insetGrouped)
+                        .searchable(
+                            text: $schoolSearchText,
+                            placement: .navigationBarDrawer(displayMode: .always),
+                            prompt: Text(String(localized: "import.school.search_placeholder", defaultValue: "Search by school name or pinyin initials"))
+                        )
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .scrollDismissesKeyboard(.interactively)
+                        .overlay {
+                            if filteredSchoolEntries.isEmpty {
+                                ContentUnavailableView.search(text: schoolSearchText.trimmingCharacters(in: .whitespacesAndNewlines))
+                                    .background(SchedyAppearance.background)
+                            }
+                        }
 
                         if schoolIndexTitles.count > 1 {
                             VStack(spacing: 2) {
@@ -597,6 +583,12 @@ struct ScheduleImportView: View {
                 .listStyle(.insetGrouped)
             }
         }
+        // Search presentation moves the content through the navigation safe area.
+        // Keep one page background underneath the list and that transition.
+        .scrollContentBackground(.hidden)
+        .background {
+            SchedyAppearance.background.ignoresSafeArea()
+        }
     }
 
     private static func latinString(from text: String) -> String {
@@ -624,10 +616,11 @@ struct ScheduleImportView: View {
         Group {
             if let config = importConfig {
                 VStack(spacing: 0) {
-                    Text(String(localized: "import.school.browser_instructions", defaultValue: "Sign in and open your timetable, then tap the download button in the top right to import."))
-                        .font(.caption)
+                    Label(String(localized: "import.school.browser_hint", defaultValue: "Sign in and open your timetable to import."), systemImage: "info.circle")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .padding(8)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
                         .background(SchedyAppearance.background)
                     AcademicAffairsWebView(
@@ -635,7 +628,8 @@ struct ScheduleImportView: View {
                         academicAffairsType: config.academicAffairsType,
                         urlBarText: $urlBarText,
                         pendingLoadURL: $pendingLoadURL,
-                        requestHTML: $requestHTML
+                        requestHTML: $requestHTML,
+                        isImporting: isImporting
                     ) { _, result in
                         handleInjectedCourseData(result, config: config)
                     }

@@ -273,7 +273,56 @@
         }
       }
     },
+    "browser.action.back": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous Page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一页"
+          }
+        }
+      }
+    },
+    "browser.action.enter_address": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter Website Address"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入教务网址"
+          }
+        }
+      }
+    },
+    "browser.action.forward": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next Page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一页"
+          }
+        }
+      }
+    },
     "browser.action.go": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -285,6 +334,118 @@
           "stringUnit": {
             "state": "translated",
             "value": "前往"
+          }
+        }
+      }
+    },
+    "browser.action.import": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Timetable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入课表"
+          }
+        }
+      }
+    },
+    "browser.action.importing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导入…"
+          }
+        }
+      }
+    },
+    "browser.action.reload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload Page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新载入"
+          }
+        }
+      }
+    },
+    "browser.action.stop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Loading"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止载入"
+          }
+        }
+      }
+    },
+    "browser.empty.description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter your school's website below, then sign in and open your timetable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在下方输入学校教务系统网址，登录后打开课表页面。"
+          }
+        }
+      }
+    },
+    "browser.empty.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Your School System"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开教务系统"
+          }
+        }
+      }
+    },
+    "browser.url.label": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website Address"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站地址"
           }
         }
       }
@@ -1746,18 +1907,35 @@
         }
       }
     },
-    "import.school.browser_instructions": {
+    "import.school.browser_hint": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in and open your timetable, then tap the download button in the top right to import."
+            "value": "Sign in and open your timetable to import."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请登录并进入课表页面后，点击右上角下载按钮导入。"
+            "value": "登录教务系统，打开课表后即可导入。"
+          }
+        }
+      }
+    },
+    "import.school.browser_instructions": {
+      "extractionState": "stale",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in and open your timetable, then tap Import Timetable below."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请登录并进入课表页面后，点击底部「导入课表」按钮。"
           }
         }
       }
@@ -1767,13 +1945,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import uses the selected school's parsing rules. Search by school name or pinyin initials. Sign in, open the personal timetable page (“个人课表查询”), then tap the download button in the top right."
+            "value": "Import uses the selected school's parsing rules. Search by school name or pinyin initials. Sign in, open the personal timetable page (“个人课表查询”), then tap Import Timetable below."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将使用该学校对应的教务系统解析规则。支持按学校名或拼音首字母搜索。打开教务系统后，请进入「个人课表查询」页面，再点击右上角下载按钮导入。"
+            "value": "将使用该学校对应的教务系统解析规则。支持按学校名或拼音首字母搜索。打开教务系统后，请进入「个人课表查询」页面，再点击底部「导入课表」按钮。"
           }
         }
       }
@@ -2055,13 +2233,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open your school's academic system, navigate to your timetable, then tap the download button in the top right to import. You can also import a CSV file or ask AI to generate one."
+            "value": "Open your school's academic system, navigate to your timetable, then tap Import Timetable below. You can also import a CSV file or ask AI to generate one."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从教务导入会打开学校教务系统网页，进入课表页面后点击右上角下载按钮即可导入。也可使用 CSV 文件导入或让 AI 生成 CSV。"
+            "value": "从教务导入会打开学校教务系统网页，进入课表页面后点击底部「导入课表」按钮即可导入。也可使用 CSV 文件导入或让 AI 生成 CSV。"
           }
         }
       }
@@ -2239,6 +2417,8 @@
       }
     },
     "notification.course.body": {
+      "comment": "Scheduled notification body. Arguments: timetable name, course name. Localized by the system at delivery.",
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2252,9 +2432,7 @@
             "value": "「%@」%@ 快要开始啦"
           }
         }
-      },
-      "extractionState": "manual",
-      "comment": "Scheduled notification body. Arguments: timetable name, course name. Localized by the system at delivery."
+      }
     },
     "notification.course.title": {
       "localizations": {
