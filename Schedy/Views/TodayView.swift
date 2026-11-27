@@ -23,7 +23,7 @@ private struct TodayCourseCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // 顶部色条
-            RoundedRectangle(cornerRadius: 0)
+            Rectangle()
                 .fill(cardAccent.gradient)
                 .frame(height: 4)
 
@@ -56,9 +56,8 @@ private struct TodayCourseCard: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SchedyAppearance.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
+        .background(SchedyAppearance.surface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.06), radius: 8, x: 0, y: 2)
     }
@@ -84,6 +83,8 @@ private struct TodayCourseCard: View {
 }
 
 struct TodayView: View {
+    var isInSplitTimetable = false
+
     @Environment(\.modelContext) private var modelContext
     @ScaledMetric(relativeTo: .body) private var minimumCardWidth: CGFloat = 320
     @Query(sort: \Schedule.name) private var schedules: [Schedule]
@@ -149,75 +150,87 @@ struct TodayView: View {
         return f.string(from: Date())
     }
 
-    var body: some View {
-        NavigationStack {
-            Group {
-                if effectiveOccurrences.isEmpty {
-                    emptyState
-                } else {
-                    GeometryReader { geometry in
-                        ScrollView {
-                            VStack(spacing: 12) {
-                                Text(todayDateString)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.bottom, 4)
+    private var title: String {
+        String(localized: "navigation.today.title", defaultValue: "Today")
+    }
 
-                                LazyVGrid(
-                                    columns: [GridItem(
-                                        .adaptive(minimum: min(minimumCardWidth, max(1, geometry.size.width - 32))),
-                                        spacing: 16,
-                                        alignment: .top
-                                    )],
-                                    alignment: .leading,
-                                    spacing: 16
-                                ) {
-                                    ForEach(effectiveOccurrences) { occurrence in
-                                        TodayCourseCard(
-                                            course: occurrence.course,
-                                            periodStart: occurrence.periodStart,
-                                            periodEnd: occurrence.periodEnd,
-                                            timeRangeString: timeRangeString(periodStart: occurrence.periodStart, periodEnd: occurrence.periodEnd)
-                                        )
-                                    }
+    var body: some View {
+        if isInSplitTimetable {
+            content.timetablePaneTitle(title)
+        } else {
+            NavigationStack {
+                content
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.large)
+            }
+        }
+    }
+
+    private var content: some View {
+        Group {
+            if effectiveOccurrences.isEmpty {
+                emptyState
+            } else {
+                GeometryReader { geometry in
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            Text(todayDateString)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.bottom, 4)
+
+                            LazyVGrid(
+                                columns: [GridItem(
+                                    .adaptive(minimum: min(minimumCardWidth, max(1, geometry.size.width - 32))),
+                                    spacing: 16,
+                                    alignment: .top
+                                )],
+                                alignment: .leading,
+                                spacing: 16
+                            ) {
+                                ForEach(effectiveOccurrences) { occurrence in
+                                    TodayCourseCard(
+                                        course: occurrence.course,
+                                        periodStart: occurrence.periodStart,
+                                        periodEnd: occurrence.periodEnd,
+                                        timeRangeString: timeRangeString(periodStart: occurrence.periodStart, periodEnd: occurrence.periodEnd)
+                                    )
                                 }
                             }
-                            .frame(maxWidth: 960)
-                            .padding(.horizontal, 16)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .padding(.bottom, 24)
                         }
+                        .frame(maxWidth: 960)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .padding(.bottom, 24)
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .schedyPageStyle()
-            .navigationTitle(String(localized: "navigation.today.title", defaultValue: "Today"))
-            .navigationBarTitleDisplayMode(.large)
-            .onAppear {
-                seedDefaultScheduleIfNeeded(modelContext: modelContext)
-                if activeScheduleName.isEmpty {
-                    activeScheduleName = schedules.first?.name ?? String(localized: "schedule.default.name", defaultValue: "My Timetable")
-                }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .schedyPageStyle(navigationBackground: .automatic, backgroundEdges: .all)
+        .onAppear {
+            seedDefaultScheduleIfNeeded(modelContext: modelContext)
+            if activeScheduleName.isEmpty {
+                activeScheduleName = schedules.first?.name ?? String(localized: "schedule.default.name", defaultValue: "My Timetable")
             }
-            .task(id: "\(activeSchedule?.name ?? "")_\(currentWeek)_\(todayDayOfWeek)") {
-                guard let schedule = activeSchedule else {
-                    effectiveOccurrences = []
-                    return
-                }
-                var descriptor = FetchDescriptor<Course>()
-                descriptor.relationshipKeyPathsForPrefetching = [\Course.reschedules]
-                let allCourses = (try? modelContext.fetch(descriptor)) ?? []
-                let scheduleID = schedule.persistentModelID
-                let courses = allCourses.filter { $0.schedule?.persistentModelID == scheduleID }
-                effectiveOccurrences = EffectiveCourseService.effectiveCourseOccurrences(
-                    courses: courses,
-                    week: currentWeek,
-                    dayOfWeek: todayDayOfWeek
-                )
+        }
+        .task(id: "\(activeSchedule?.name ?? "")_\(currentWeek)_\(todayDayOfWeek)") {
+            guard let schedule = activeSchedule else {
+                effectiveOccurrences = []
+                return
             }
+            var descriptor = FetchDescriptor<Course>()
+            descriptor.relationshipKeyPathsForPrefetching = [\Course.reschedules]
+            let allCourses = (try? modelContext.fetch(descriptor)) ?? []
+            let scheduleID = schedule.persistentModelID
+            let courses = allCourses.filter { $0.schedule?.persistentModelID == scheduleID }
+            effectiveOccurrences = EffectiveCourseService.effectiveCourseOccurrences(
+                courses: courses,
+                week: currentWeek,
+                dayOfWeek: todayDayOfWeek
+            )
         }
     }
 

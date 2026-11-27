@@ -13,6 +13,7 @@ import Foundation
 enum ScheduleDisplayKeys {
     static let showHorizontalLines = "scheduleGridShowHorizontalLines"
     static let showVerticalLines = "scheduleGridShowVerticalLines"
+    static let gridLinesVisibleByDefault = false
     static let showWeekends = "scheduleShowWeekends"
     static let firstWeekday = "scheduleFirstWeekday"
     /// 当前使用的时间段名称（所有课程表共用）

@@ -53,6 +53,7 @@ private struct WeekCourseGrid {
         var startingReschedule = [[CourseReschedule?]](repeating: [CourseReschedule?](repeating: nil, count: slotCount), count: 7)
         var notThisWeek = [[Course?]](repeating: [Course?](repeating: nil, count: slotCount), count: 7)
         var hasCourse = [[Bool]](repeating: [Bool](repeating: false, count: slotCount), count: 7)
+        var upcomingCourses: [(course: Course, week: Int, dayIndex: Int, slotIndex: Int)] = []
 
         func slotIndex(forPeriod period: Int) -> Int? {
             sortedSlots.firstIndex(where: { $0.periodIndex == period })
@@ -60,28 +61,22 @@ private struct WeekCourseGrid {
 
         // 1. 正常排课：本周有课且未调课的课程放在原位置
         for c in schedule.courses ?? [] {
-            let applies = c.appliesToWeek(week)
-            let hasFuture = week < maxWeeks && (week + 1...maxWeeks).contains(where: { c.appliesToWeek($0) })
             let dayIndex = c.dayOfWeek - 1
             guard dayIndex >= 0, dayIndex < 7 else { continue }
-            let startPeriod = c.periodIndex
-            let endPeriod = c.effectivePeriodEnd
-            let resched = c.reschedule(forWeek: week)
 
-            for (slotIndex, slot) in sortedSlots.enumerated() {
-                let period = slot.periodIndex
-                if period == startPeriod {
-                    if applies {
-                        if resched == nil {
-                            starting[dayIndex][slotIndex] = c
-                        }
-                    } else if hasFuture {
-                        notThisWeek[dayIndex][slotIndex] = c
-                    }
+            let startSlot = slotIndex(forPeriod: c.periodIndex)
+            if c.appliesToWeek(week) {
+                guard c.reschedule(forWeek: week) == nil else { continue }
+                if let startSlot {
+                    starting[dayIndex][startSlot] = c
                 }
-                if applies && resched == nil && period >= startPeriod && period <= endPeriod {
+                for (slotIndex, slot) in sortedSlots.enumerated()
+                where slot.periodIndex >= c.periodIndex && slot.periodIndex <= c.effectivePeriodEnd {
                     hasCourse[dayIndex][slotIndex] = true
                 }
+            } else if week < maxWeeks, let startSlot,
+                      let nextWeek = (week + 1...maxWeeks).first(where: { c.appliesToWeek($0) }) {
+                upcomingCourses.append((c, nextWeek, dayIndex, startSlot))
             }
         }
 
@@ -101,6 +96,32 @@ private struct WeekCourseGrid {
             }
         }
 
+        // 3. 预留本周课程块实际覆盖的行，再按最近开课周安排可以完整显示的半透明课程块。
+        var occupiedSlots = hasCourse
+        for dayIndex in starting.indices {
+            for (slotIndex, course) in starting[dayIndex].enumerated() {
+                guard let course else { continue }
+                let override = startingPeriodSpanOverride[dayIndex][slotIndex]
+                let span = override > 0 ? override : course.periodSpan
+                for index in slotIndex..<min(slotIndex + span, slotCount) {
+                    occupiedSlots[dayIndex][index] = true
+                }
+            }
+        }
+
+        upcomingCourses.sort {
+            ($0.week, $0.slotIndex, $0.course.periodSpan, $0.course.name)
+                < ($1.week, $1.slotIndex, $1.course.periodSpan, $1.course.name)
+        }
+        for (course, _, dayIndex, slotIndex) in upcomingCourses {
+            let coveredSlots = slotIndex..<min(slotIndex + course.periodSpan, slotCount)
+            guard coveredSlots.allSatisfy({ !occupiedSlots[dayIndex][$0] }) else { continue }
+            notThisWeek[dayIndex][slotIndex] = course
+            for index in coveredSlots {
+                occupiedSlots[dayIndex][index] = true
+            }
+        }
+
         self.starting = starting
         self.startingPeriodSpanOverride = startingPeriodSpanOverride
         self.startingReschedule = startingReschedule
@@ -113,21 +134,28 @@ struct ScheduleGridView: View {
     /// 非 nil 时在顶部显示「关闭」按钮（如从课程表 Tab 列表全屏打开时）
     var onDismiss: (() -> Void)? = nil
 
+    @Binding var selectedWeek: Int?
+    var isInSplitTimetable = false
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .caption) private var minimumDayWidth: CGFloat = 44
+    @ScaledMetric(relativeTo: .caption) private var splitMinimumDayWidth: CGFloat = 40
     @Query(sort: \Schedule.name) private var schedules: [Schedule]
     @Query(sort: \TimeSlotPreset.name) private var presets: [TimeSlotPreset]
     @AppStorage(ScheduleDisplayKeys.activeScheduleName) private var activeScheduleName: String = String(localized: "schedule.default.name", defaultValue: "My Timetable")
     @AppStorage(ScheduleDisplayKeys.activeTimeSlotPresetName) private var activeTimeSlotPresetName: String = ""
-    @AppStorage(ScheduleDisplayKeys.showHorizontalLines) private var showHorizontalLines: Bool = true
-    @AppStorage(ScheduleDisplayKeys.showVerticalLines) private var showVerticalLines: Bool = true
+    @AppStorage(ScheduleDisplayKeys.showHorizontalLines) private var showHorizontalLines = ScheduleDisplayKeys.gridLinesVisibleByDefault
+    @AppStorage(ScheduleDisplayKeys.showVerticalLines) private var showVerticalLines = ScheduleDisplayKeys.gridLinesVisibleByDefault
     @AppStorage(ScheduleDisplayKeys.showWeekends) private var showWeekends: Bool = true
     @AppStorage(ScheduleDisplayKeys.firstWeekday) private var firstWeekdayRaw: Int = 2
 
     /// 当前查看的周次（1-based），左右滑动切换
-    @State private var viewingWeek: Int = 1
-    @State private var hasSelectedInitialWeek = false
+    private var viewingWeek: Int {
+        get { min(max(1, selectedWeek ?? defaultViewingWeek), effectiveMaxWeeks) }
+        nonmutating set { selectedWeek = newValue }
+    }
+
     @State private var showAddCourse = false
     @State private var showScheduleImport = false
     @State private var showScheduleExport = false
@@ -167,10 +195,17 @@ struct ScheduleGridView: View {
     /// 课表显示周数：1 到 effectiveMaxWeeks（有课的最大周 + 1，空课表为 1 周）
     private var effectiveMaxWeeks: Int { activeSchedule?.effectiveMaxWeeks ?? 1 }
 
-    @ScaledMetric(relativeTo: .caption) private var rowHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .caption) private var regularRowHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .caption) private var splitRowHeight: CGFloat = 50
     /// 时间列宽度，表头/表格行/课程块 overlay 共用，保证对齐
-    @ScaledMetric(relativeTo: .caption2) private var timeColumnWidth: CGFloat = 48
-    @ScaledMetric(relativeTo: .caption) private var dayHeaderHeight: CGFloat = 56
+    @ScaledMetric(relativeTo: .caption2) private var regularTimeColumnWidth: CGFloat = 48
+    @ScaledMetric(relativeTo: .caption2) private var splitTimeColumnWidth: CGFloat = 40
+    @ScaledMetric(relativeTo: .caption) private var regularDayHeaderHeight: CGFloat = 56
+    @ScaledMetric(relativeTo: .caption) private var splitDayHeaderHeight: CGFloat = 50
+
+    private var rowHeight: CGFloat { isInSplitTimetable ? splitRowHeight : regularRowHeight }
+    private var timeColumnWidth: CGFloat { isInSplitTimetable ? splitTimeColumnWidth : regularTimeColumnWidth }
+    private var dayHeaderHeight: CGFloat { isInSplitTimetable ? splitDayHeaderHeight : regularDayHeaderHeight }
 
     /// 根据学期第一天计算「第 week 周、周 day」对应的日期（周一=1）
     private func date(forWeek week: Int, day: Int) -> Date? {
@@ -234,123 +269,133 @@ struct ScheduleGridView: View {
         return min(max(1, week), effectiveMaxWeeks)
     }
 
+    private var title: String {
+        activeSchedule?.name ?? String(localized: "navigation.timetable.title", defaultValue: "Timetable")
+    }
+
     var body: some View {
-        NavigationStack {
-            GeometryReader { geometry in
-                let minimumWidth = timeColumnWidth + minimumDayWidth * CGFloat(displayDayIndices.count)
-                let needsHorizontalScroll = geometry.size.width < minimumWidth
-                if needsHorizontalScroll {
+        if isInSplitTimetable {
+            content.timetablePaneTitle(title)
+        } else {
+            NavigationStack {
+                content
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
+    private var content: some View {
+        GeometryReader { geometry in
+            let dayWidth = isInSplitTimetable ? splitMinimumDayWidth : minimumDayWidth
+            let minimumWidth = timeColumnWidth + dayWidth * CGFloat(displayDayIndices.count)
+            let needsHorizontalScroll = geometry.size.width < minimumWidth
+            if needsHorizontalScroll {
+                ScrollView(.horizontal) {
+                    scheduleTable(week: viewingWeek)
+                        .frame(width: minimumWidth, height: geometry.size.height)
+                }
+            } else {
+                ScrollViewReader { proxy in
                     ScrollView(.horizontal) {
-                        scheduleTable(week: viewingWeek)
-                            .frame(width: minimumWidth, height: geometry.size.height)
-                    }
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal) {
-                            LazyHStack(spacing: 0) {
-                                ForEach(1...effectiveMaxWeeks, id: \.self) { week in
-                                    scheduleTable(week: week)
-                                        .containerRelativeFrame(.horizontal)
-                                        .frame(height: geometry.size.height)
-                                        .id(week)
-                                }
+                        LazyHStack(spacing: 0) {
+                            ForEach(1...effectiveMaxWeeks, id: \.self) { week in
+                                scheduleTable(week: week)
+                                    .containerRelativeFrame(.horizontal)
+                                    .frame(height: geometry.size.height)
+                                    .id(week)
                             }
-                            .scrollTargetLayout()
                         }
-                        .scrollTargetBehavior(.paging)
-                        .scrollPosition(id: weekScrollPosition, anchor: .leading)
-                        .scrollIndicators(.hidden)
-                        .task(id: geometry.size.width) {
-                            // 等待新页宽完成布局，再按当前周对齐，避免沿用旧像素偏移。
-                            await Task.yield()
-                            guard !Task.isCancelled else { return }
-                            proxy.scrollTo(viewingWeek, anchor: .leading)
-                        }
+                        .scrollTargetLayout()
+                    }
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition(id: weekScrollPosition, anchor: .leading)
+                    .scrollIndicators(.hidden)
+                    .task(id: geometry.size.width) {
+                        // 等待新页宽完成布局，再按当前周对齐，避免沿用旧像素偏移。
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        proxy.scrollTo(viewingWeek, anchor: .leading)
                     }
                 }
             }
-            .background(SchedyAppearance.scheduleBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
-            .sensoryFeedback(.impact(weight: .light), trigger: viewingWeek)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                weekIndicator
-            }
-            .schedyPageStyle()
-            .navigationTitle(activeSchedule?.name ?? String(localized: "navigation.timetable.title", defaultValue: "Timetable"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { scheduleToolbar }
-            .sheet(isPresented: $showScheduleImport) {
-                ScheduleImportView()
-            }
-            .sheet(isPresented: $showScheduleExport) {
-                ScheduleExportView(onExportCSV: {
-                    performCSVExport()
-                })
-            }
-            .sheet(isPresented: $showAddCourse) {
-                CourseEditSheet(
-                    course: nil,
-                    schedule: activeSchedule,
-                    preset: activePreset,
-                    defaultWeek: viewingWeek,
-                    defaultDay: nil,
-                    defaultPeriod: nil
-                )
-            }
-            .sheet(item: $coursePreviewContext) { ctx in
-                CoursePreviewSheet(
-                    course: ctx.course,
-                    sourceWeek: ctx.sourceWeek,
-                    isNotThisWeek: ctx.isNotThisWeek,
-                    preset: activePreset,
-                    onEdit: {
-                        coursePreviewContext = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            courseToEdit = ctx.course
-                        }
+        }
+        .background(SchedyAppearance.scheduleBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
+        .sensoryFeedback(.impact(weight: .light), trigger: viewingWeek)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            weekIndicator
+        }
+        .schedyPageStyle()
+        .toolbar { scheduleToolbar }
+        .sheet(isPresented: $showScheduleImport) {
+            ScheduleImportView()
+        }
+        .sheet(isPresented: $showScheduleExport) {
+            ScheduleExportView(onExportCSV: {
+                performCSVExport()
+            })
+        }
+        .sheet(isPresented: $showAddCourse) {
+            CourseEditSheet(
+                course: nil,
+                schedule: activeSchedule,
+                preset: activePreset,
+                defaultWeek: viewingWeek,
+                defaultDay: nil,
+                defaultPeriod: nil
+            )
+        }
+        .sheet(item: $coursePreviewContext) { ctx in
+            CoursePreviewSheet(
+                course: ctx.course,
+                sourceWeek: ctx.sourceWeek,
+                isNotThisWeek: ctx.isNotThisWeek,
+                preset: activePreset,
+                onEdit: {
+                    coursePreviewContext = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        courseToEdit = ctx.course
                     }
-                )
-            }
-            .sheet(item: $courseToEdit) { c in
-                CourseEditSheet(course: c, schedule: activeSchedule, preset: activePreset)
-            }
-            .sheet(item: $shareExportURL) { item in
-                ShareExportSheet(fileURL: item.url) {
-                    shareExportURL = nil
                 }
+            )
+        }
+        .sheet(item: $courseToEdit) { c in
+            CourseEditSheet(course: c, schedule: activeSchedule, preset: activePreset)
+        }
+        .sheet(item: $shareExportURL) { item in
+            ShareExportSheet(fileURL: item.url) {
+                shareExportURL = nil
             }
-            .onAppear {
-                seedDefaultScheduleIfNeeded(modelContext: modelContext)
-                if activeScheduleName.isEmpty {
-                    activeScheduleName = schedules.first?.name ?? String(localized: "schedule.default.name", defaultValue: "My Timetable")
-                }
-                if !hasSelectedInitialWeek {
-                    viewingWeek = defaultViewingWeek
-                    hasSelectedInitialWeek = true
-                }
+        }
+        .onAppear {
+            seedDefaultScheduleIfNeeded(modelContext: modelContext)
+            if activeScheduleName.isEmpty {
+                activeScheduleName = schedules.first?.name ?? String(localized: "schedule.default.name", defaultValue: "My Timetable")
+            }
+            refreshWidgetData(modelContext: modelContext, activeScheduleName: activeScheduleName)
+            scheduleCourseReminders(modelContext: modelContext)
+            // 延迟再刷一次，确保 @Query 已就绪、数据已写入 App Group，小组件能读到
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                refreshWidgetData(modelContext: modelContext, activeScheduleName: activeScheduleName)
+            }
+        }
+        .onChange(of: activeScheduleName) { _, _ in
+            refreshWidgetData(modelContext: modelContext, activeScheduleName: activeScheduleName)
+            scheduleCourseReminders(modelContext: modelContext)
+        }
+        .onChange(of: effectiveMaxWeeks) { _, maxWeeks in
+            if let selectedWeek, selectedWeek > maxWeeks {
+                viewingWeek = maxWeeks
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
                 refreshWidgetData(modelContext: modelContext, activeScheduleName: activeScheduleName)
                 scheduleCourseReminders(modelContext: modelContext)
-                // 延迟再刷一次，确保 @Query 已就绪、数据已写入 App Group，小组件能读到
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(600))
-                    refreshWidgetData(modelContext: modelContext, activeScheduleName: activeScheduleName)
-                }
-            }
-            .onChange(of: activeScheduleName) { _, _ in
-                viewingWeek = defaultViewingWeek
-                refreshWidgetData(modelContext: modelContext, activeScheduleName: activeScheduleName)
-                scheduleCourseReminders(modelContext: modelContext)
-            }
-            .onChange(of: effectiveMaxWeeks) { _, maxWeeks in
-                viewingWeek = min(viewingWeek, maxWeeks)
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active {
-                    refreshWidgetData(modelContext: modelContext, activeScheduleName: activeScheduleName)
-                    scheduleCourseReminders(modelContext: modelContext)
-                }
             }
         }
     }
@@ -451,7 +496,7 @@ struct ScheduleGridView: View {
                 }
             }
             Section(String(localized: "schedule.week.jump", defaultValue: "Go to Week")) {
-                Picker(String(localized: "schedule.week.view", defaultValue: "View Week"), selection: $viewingWeek) {
+                Picker(String(localized: "schedule.week.view", defaultValue: "View Week"), selection: Binding(get: { viewingWeek }, set: { viewingWeek = $0 })) {
                     ForEach(1...effectiveMaxWeeks, id: \.self) { week in
                         Text(String(localized: "schedule.week.label", defaultValue: "Week \(week)")).tag(week)
                     }
@@ -511,7 +556,7 @@ struct ScheduleGridView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 与表格行同结构的 overlay，只画课程块；每行固定 52pt，课程块用 overlay 向下溢出（使用预计算 grid 减轻翻页卡顿）
+    /// 与表格行同结构的 overlay，只画课程块；跨节课程块向下溢出。
     private func courseBlocksOverlay(grid: WeekCourseGrid?, week: Int) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(sortedSlots.enumerated()), id: \.element.periodIndex) { slotIndex, _ in
@@ -549,7 +594,7 @@ struct ScheduleGridView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: rowHeight)
                 .overlay(alignment: .top) {
-                    CourseCellView(course: c, rowHeight: rowHeight, periodSpanOverride: spanOverride) {
+                    CourseCellView(course: c, periodSpanOverride: spanOverride, isInSplitTimetable: isInSplitTimetable) {
                         coursePreviewContext = CoursePreviewContext(course: c, sourceWeek: sourceWeek, isNotThisWeek: false)
                     }
                     .frame(height: rowHeight * CGFloat(span) - 2)
@@ -560,7 +605,7 @@ struct ScheduleGridView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: rowHeight)
                 .overlay(alignment: .top) {
-                    CourseCellView(course: c, rowHeight: rowHeight, isNotThisWeek: true) {
+                    CourseCellView(course: c, isNotThisWeek: true, isInSplitTimetable: isInSplitTimetable) {
                         coursePreviewContext = CoursePreviewContext(course: c, sourceWeek: sourceWeek, isNotThisWeek: true)
                     }
                     .frame(height: rowHeight * CGFloat(c.periodSpan) - 2)
@@ -625,7 +670,7 @@ struct ScheduleGridView: View {
             }
             .frame(width: timeColumnWidth, alignment: .center)
             .frame(height: rowHeight)
-            .padding(.vertical, 6)
+            .padding(.vertical, isInSplitTimetable ? 0 : 6)
 
             ForEach(displayDayIndices, id: \.self) { day in
                 let hasCourse = grid?.hasCourse[day - 1][slotIndex] ?? false
@@ -834,31 +879,31 @@ private struct ShareExportSheet: View {
 // MARK: - 课程格子（支持跨多节高度；可选「非本周」半透明样式；调课时用 periodSpanOverride 显示跨节）
 private struct CourseCellView: View {
     let course: Course
-    var rowHeight: CGFloat = 52
     /// 为 true 时：半透明显示并标注 [非本周]（该时间段在其他周有课、本周无课）
     var isNotThisWeek: Bool = false
     /// 调课后的显示跨节数，nil 表示使用 course.periodSpan
     var periodSpanOverride: Int? = nil
+    var isInSplitTimetable = false
     let onTap: () -> Void
 
     private var effectiveSpan: Int { periodSpanOverride ?? course.periodSpan }
-    private var cellHeight: CGFloat { rowHeight * CGFloat(effectiveSpan) }
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: isInSplitTimetable ? 3 : 4) {
                 Text(course.name)
-                    .font(.caption)
-                    .fontWeight(.heavy)
-                    .lineLimit(5)
+                    .font(isInSplitTimetable ? .caption2.weight(.semibold) : .caption.weight(.heavy))
+                    .lineLimit(isInSplitTimetable && effectiveSpan == 1 ? 3 : 5)
                     .multilineTextAlignment(.leading)
                     .foregroundStyle(.white)
-                if let loc = course.location, !loc.isEmpty {
+                    .layoutPriority(isInSplitTimetable ? 1 : 0)
+                if let loc = course.location, !loc.isEmpty, !isInSplitTimetable || effectiveSpan > 1 {
                     Text(loc)
                         .font(.caption2)
+                        .lineLimit(isInSplitTimetable ? 1 : nil)
                         .foregroundStyle(.white.opacity(0.9))
                 }
-                if let t = course.teacher, !t.isEmpty {
+                if !isInSplitTimetable, let t = course.teacher, !t.isEmpty {
                     Text(t)
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.9))
@@ -866,7 +911,8 @@ private struct CourseCellView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(maxHeight: .infinity)
-            .padding(6)
+            .padding(.horizontal, isInSplitTimetable ? 3 : 6)
+            .padding(.vertical, isInSplitTimetable ? 4 : 6)
             .background(courseCellColor)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .opacity(isNotThisWeek ? 0.55 : 0.9)
@@ -880,6 +926,7 @@ private struct CourseCellView: View {
 }
 
 #Preview {
-    ScheduleGridView()
+    @Previewable @State var week: Int?
+    ScheduleGridView(selectedWeek: $week)
         .modelContainer(for: [Schedule.self, Course.self, CourseReschedule.self, TimeSlotPreset.self, TimeSlotItem.self], inMemory: true)
 }

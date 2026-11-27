@@ -321,23 +321,6 @@
         }
       }
     },
-    "browser.action.go": {
-      "extractionState": "stale",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Go"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前往"
-          }
-        }
-      }
-    },
     "browser.action.import": {
       "localizations": {
         "en": {
@@ -1919,23 +1902,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "登录教务系统，打开课表后即可导入。"
-          }
-        }
-      }
-    },
-    "import.school.browser_instructions": {
-      "extractionState": "stale",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in and open your timetable, then tap Import Timetable below."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请登录并进入课表页面后，点击底部「导入课表」按钮。"
           }
         }
       }

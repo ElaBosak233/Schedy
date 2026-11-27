@@ -21,8 +21,8 @@ enum FirstWeekdayOption: Int, CaseIterable {
 }
 
 struct ScheduleDisplaySettingsView: View {
-    @AppStorage(ScheduleDisplayKeys.showHorizontalLines) private var showHorizontalLines: Bool = true
-    @AppStorage(ScheduleDisplayKeys.showVerticalLines) private var showVerticalLines: Bool = true
+    @AppStorage(ScheduleDisplayKeys.showHorizontalLines) private var showHorizontalLines = ScheduleDisplayKeys.gridLinesVisibleByDefault
+    @AppStorage(ScheduleDisplayKeys.showVerticalLines) private var showVerticalLines = ScheduleDisplayKeys.gridLinesVisibleByDefault
     @AppStorage(ScheduleDisplayKeys.showWeekends) private var showWeekends: Bool = true
     @AppStorage(ScheduleDisplayKeys.firstWeekday) private var firstWeekdayRaw: Int = 2
 
